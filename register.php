@@ -1,3 +1,4 @@
+
 <?php
 include 'DatabaseConnection.php';
 
@@ -9,22 +10,31 @@ if (isset($_POST['register'])) {
     $password = $_POST['password'];
 
     if ($name !== '' && $email !== '' && $password !== '') {
+
         $password_hash = password_hash($password, PASSWORD_DEFAULT);
 
-        $stmt = $conn->prepare("INSERT INTO users (name, email, password, role) VALUES (?, ?, ?, 'operator')");
+        $stmt = $conn->prepare("
+            INSERT INTO users (name, email, password, role, role_id)
+            SELECT ?, ?, ?, 'operator', role_id
+            FROM roles
+            WHERE role_name = 'Operator'
+        ");
+
         $stmt->bind_param("sss", $name, $email, $password_hash);
 
-        if ($stmt->execute()) {
+        if ($stmt->execute() && $stmt->affected_rows == 1) {
             header("Location: login.php?registered=1");
             exit();
         } else {
             $message = "Registration failed. Email may already exist.";
         }
+
     } else {
         $message = "Please fill in all required fields.";
     }
 }
 ?>
+
 
 <!DOCTYPE html>
 <html>

@@ -1,19 +1,28 @@
 
 <?php
-session_start();
+require_once 'includes/auth.php';
+require_role(['admin', 'operator']);
+
 include 'DatabaseConnection.php';
 
-if (!isset($_SESSION['user_id'])) {
-    header("Location: login.php");
-    exit();
-}
-
 if (isset($_POST['delete'])) {
-    $id = $_POST['vehicle_id'];
 
-    $check = $conn->prepare("SELECT COUNT(*) AS total FROM service_jobs WHERE vehicle_id = ?");
+    $id = (int) $_POST['vehicle_id'];
+
+    if ($id <= 0) {
+        die("Invalid Vehicle ID!");
+    }
+
+    // CHECK IF VEHICLE HAS SERVICE HISTORY
+    $check = $conn->prepare(
+        "SELECT COUNT(*) AS total
+         FROM service_jobs
+         WHERE vehicle_id = ?"
+    );
+
     $check->bind_param("i", $id);
     $check->execute();
+
     $result = $check->get_result()->fetch_assoc();
 
     if ($result['total'] > 0) {
@@ -21,7 +30,11 @@ if (isset($_POST['delete'])) {
         exit();
     }
 
-    $stmt = $conn->prepare("DELETE FROM vehicles WHERE vehicle_id = ?");
+    // DELETE VEHICLE
+    $stmt = $conn->prepare(
+        "DELETE FROM vehicles WHERE vehicle_id = ?"
+    );
+
     $stmt->bind_param("i", $id);
     $stmt->execute();
 

@@ -1,12 +1,9 @@
 
 <?php
-session_start();
-include 'DatabaseConnection.php';
+require_once 'includes/auth.php';
+require_role(['admin', 'operator']);
 
-if (!isset($_SESSION['user_id'])) {
-    header("Location: login.php");
-    exit();
-}
+include 'DatabaseConnection.php';
 
 if (isset($_POST['delete'])) {
 

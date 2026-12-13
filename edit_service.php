@@ -1,20 +1,32 @@
-<?php
-session_start();
-include 'DatabaseConnection.php';
 
-if (!isset($_SESSION['user_id'])) {
-    header("Location: login.php");
-    exit();
-}
+<?php
+require_once 'includes/auth.php';
+require_role(['admin', 'operator']);
+
+include 'DatabaseConnection.php';
 
 $error = "";
 $success = "";
+
 $job_id = isset($_GET['id']) ? (int) $_GET['id'] : 0;
 
 if ($job_id <= 0) {
     header("Location: services.php");
     exit();
 }
+
+// FETCH EXISTING RECORD
+$stmt = $conn->prepare("SELECT * FROM service_jobs WHERE job_id = ?");
+$stmt->bind_param("i", $job_id);
+$stmt->execute();
+$result = $stmt->get_result();
+
+if ($result->num_rows === 0) {
+    header("Location: services.php");
+    exit();
+}
+
+$job = $result->fetch_assoc();
 
 // UPDATE SERVICE JOB
 if (isset($_POST['update_service'])) {
@@ -27,13 +39,14 @@ if (isset($_POST['update_service'])) {
     $status = $_POST['status'];
 
     $stmt = $conn->prepare("
-        UPDATE service_jobs 
-        SET vehicle_id = ?, mechanic_id = ?, service_date = ?, odometer = ?, service_type = ?, description = ?, status = ?
+        UPDATE service_jobs
+        SET vehicle_id = ?, mechanic_id = ?, service_date = ?,
+            odometer = ?, service_type = ?, description = ?, status = ?
         WHERE job_id = ?
     ");
 
     $stmt->bind_param(
-        "iiissssi",
+        "iisisssi",
         $vehicle_id,
         $mechanic_id,
         $service_date,
@@ -50,20 +63,13 @@ if (isset($_POST['update_service'])) {
     } else {
         $error = "Failed to update service job.";
     }
+
+    // Refresh record if update fails
+    $stmt = $conn->prepare("SELECT * FROM service_jobs WHERE job_id = ?");
+    $stmt->bind_param("i", $job_id);
+    $stmt->execute();
+    $job = $stmt->get_result()->fetch_assoc();
 }
-
-// FETCH EXISTING RECORD
-$stmt = $conn->prepare("SELECT * FROM service_jobs WHERE job_id = ?");
-$stmt->bind_param("i", $job_id);
-$stmt->execute();
-$result = $stmt->get_result();
-
-if ($result->num_rows === 0) {
-    header("Location: services.php");
-    exit();
-}
-
-$job = $result->fetch_assoc();
 
 // FETCH DROPDOWN DATA
 $vehicles = $conn->query("SELECT * FROM vehicles");
@@ -80,7 +86,13 @@ $mechanics = $conn->query("SELECT * FROM mechanics");
 
 <div class="sidebar">
     <h2>Vehicle System</h2>
-    <a href="dashboard.php">Dashboard</a>
+
+    <a href="<?php
+        echo $_SESSION['role'] === 'admin'
+            ? 'admin_dashboard.php'
+            : 'dashboard.php';
+    ?>">Dashboard</a>
+
     <a href="vehicles.php">Vehicles</a>
     <a href="mechanics.php">Mechanics</a>
     <a href="services.php" class="active">Service Jobs</a>
@@ -93,17 +105,29 @@ $mechanics = $conn->query("SELECT * FROM mechanics");
     <h1>Edit Service Job</h1>
 
     <?php if ($error != "") { ?>
-        <p style="color: red;"><?php echo htmlspecialchars($error); ?></p>
+        <p style="color: red;">
+            <?php echo htmlspecialchars($error); ?>
+        </p>
     <?php } ?>
 
     <div class="card">
         <form method="POST">
+
             <label>Vehicle:</label>
             <select name="vehicle_id" required>
                 <option value="">Select Vehicle</option>
+
                 <?php while ($v = $vehicles->fetch_assoc()) { ?>
-                    <option value="<?php echo $v['vehicle_id']; ?>" <?php echo ($v['vehicle_id'] == $job['vehicle_id']) ? 'selected' : ''; ?>>
-                        <?php echo htmlspecialchars($v['plate_number'] . " - " . $v['make'] . " " . $v['model']); ?>
+                    <option
+                        value="<?php echo $v['vehicle_id']; ?>"
+                        <?php echo ($v['vehicle_id'] == $job['vehicle_id']) ? 'selected' : ''; ?>
+                    >
+                        <?php
+                        echo htmlspecialchars(
+                            $v['plate_number'] . " - " .
+                            $v['make'] . " " . $v['model']
+                        );
+                        ?>
                     </option>
                 <?php } ?>
             </select>
@@ -111,35 +135,74 @@ $mechanics = $conn->query("SELECT * FROM mechanics");
             <label>Mechanic:</label>
             <select name="mechanic_id" required>
                 <option value="">Select Mechanic</option>
+
                 <?php while ($m = $mechanics->fetch_assoc()) { ?>
-                    <option value="<?php echo $m['mechanic_id']; ?>" <?php echo ($m['mechanic_id'] == $job['mechanic_id']) ? 'selected' : ''; ?>>
+                    <option
+                        value="<?php echo $m['mechanic_id']; ?>"
+                        <?php echo ($m['mechanic_id'] == $job['mechanic_id']) ? 'selected' : ''; ?>
+                    >
                         <?php echo htmlspecialchars($m['name']); ?>
                     </option>
                 <?php } ?>
             </select>
 
             <label>Service Date:</label>
-            <input type="date" name="service_date" value="<?php echo $job['service_date']; ?>" required>
+            <input
+                type="date"
+                name="service_date"
+                value="<?php echo htmlspecialchars($job['service_date']); ?>"
+                required
+            >
 
             <label>Odometer Reading:</label>
-            <input type="number" name="odometer" value="<?php echo $job['odometer']; ?>" min="0" required>
+            <input
+                type="number"
+                name="odometer"
+                value="<?php echo $job['odometer']; ?>"
+                min="0"
+                required
+            >
 
             <label>Service Type:</label>
-            <input type="text" name="service_type" value="<?php echo htmlspecialchars($job['service_type']); ?>" required>
+            <input
+                type="text"
+                name="service_type"
+                value="<?php echo htmlspecialchars($job['service_type']); ?>"
+                required
+            >
 
             <label>Description:</label>
-            <input type="text" name="description" value="<?php echo htmlspecialchars($job['description']); ?>">
+            <input
+                type="text"
+                name="description"
+                value="<?php echo htmlspecialchars($job['description'] ?? ''); ?>"
+            >
 
             <label>Status:</label>
             <select name="status" required>
-                <option value="Pending" <?php echo ($job['status'] == 'Pending') ? 'selected' : ''; ?>>Pending</option>
-                <option value="In Progress" <?php echo ($job['status'] == 'In Progress') ? 'selected' : ''; ?>>In Progress</option>
-                <option value="Completed" <?php echo ($job['status'] == 'Completed') ? 'selected' : ''; ?>>Completed</option>
+                <option value="Pending" <?php echo ($job['status'] == 'Pending') ? 'selected' : ''; ?>>
+                    Pending
+                </option>
+
+                <option value="In Progress" <?php echo ($job['status'] == 'In Progress') ? 'selected' : ''; ?>>
+                    In Progress
+                </option>
+
+                <option value="Completed" <?php echo ($job['status'] == 'Completed') ? 'selected' : ''; ?>>
+                    Completed
+                </option>
             </select>
 
             <br><br>
-            <button type="submit" name="update_service">Update Service Job</button>
-            <a href="services.php" style="margin-left: 10px;">Cancel</a>
+
+            <button type="submit" name="update_service">
+                Update Service Job
+            </button>
+
+            <a href="services.php" style="margin-left: 10px;">
+                Cancel
+            </a>
+
         </form>
     </div>
 </div>

@@ -1,11 +1,8 @@
 <?php
-session_start();
-include 'DatabaseConnection.php';
+require_once 'includes/auth.php';
+require_role(['admin', 'operator']);
 
-if (!isset($_SESSION['user_id'])) {
-    header("Location: login.php");
-    exit();
-}
+include 'DatabaseConnection.php';
 
 $message = "";
 
@@ -168,7 +165,7 @@ $records = $conn->query("
 <div class="sidebar">
     <h2>Vehicle Maintenance</h2>
 
-    <a href="dashboard.php">Dashboard</a>
+    <a href="<?php echo ($_SESSION['role'] === 'admin') ? 'admin_dashboard.php' : 'dashboard.php'; ?>">Dashboard</a>
     <a href="vehicles.php">Vehicles</a>
     <a href="mechanics.php">Mechanics</a>
     <a href="services.php">Service Jobs</a>

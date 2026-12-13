@@ -1,12 +1,9 @@
 
 <?php
-session_start();
-include 'DatabaseConnection.php';
+require_once 'includes/auth.php';
+require_role(['admin', 'operator']);
 
-if (!isset($_SESSION['user_id'])) {
-    header("Location: login.php");
-    exit();
-}
+include 'DatabaseConnection.php';
 
 // GET PART ID
 if (!isset($_GET['id']) || !is_numeric($_GET['id'])) {
@@ -14,6 +11,8 @@ if (!isset($_GET['id']) || !is_numeric($_GET['id'])) {
 }
 
 $id = (int) $_GET['id'];
+
+$error = "";
 
 // GET PART INFORMATION
 $stmt = $conn->prepare("SELECT * FROM parts WHERE part_id = ?");
@@ -77,7 +76,7 @@ if (isset($_POST['update'])) {
         <h2>Edit Part</h2>
         <br>
 
-        <?php if (isset($error)) { ?>
+        <?php if ($error != "") { ?>
             <p><?php echo htmlspecialchars($error); ?></p>
         <?php } ?>
 

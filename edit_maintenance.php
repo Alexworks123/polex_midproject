@@ -1,12 +1,11 @@
 
 <?php
-session_start();
+require_once 'includes/auth.php';
+require_role(['admin', 'operator']);
+
 include 'DatabaseConnection.php';
 
-if (!isset($_SESSION['user_id'])) {
-    header("Location: login.php");
-    exit();
-}
+$message = "";
 
 if (!isset($_GET['id'])) {
     header("Location: maintenance.php");
@@ -15,17 +14,43 @@ if (!isset($_GET['id'])) {
 
 $id = (int) $_GET['id'];
 
+if ($id <= 0) {
+    header("Location: maintenance.php");
+    exit();
+}
+
 // UPDATE MAINTENANCE SCHEDULE
 if (isset($_POST['update_schedule'])) {
 
-    $service_type = $_POST['service_type'];
-    $interval_km = !empty($_POST['interval_km']) ? $_POST['interval_km'] : null;
-    $interval_days = !empty($_POST['interval_days']) ? $_POST['interval_days'] : null;
-    $next_due_odometer = !empty($_POST['next_due_odometer']) ? $_POST['next_due_odometer'] : null;
-    $next_due_date = !empty($_POST['next_due_date']) ? $_POST['next_due_date'] : null;
+    $service_type = trim($_POST['service_type']);
 
-    if ($interval_km === null && $interval_days === null) {
-        $message = "Please enter a KM or day interval.";
+    $interval_km = !empty($_POST['interval_km'])
+        ? (int) $_POST['interval_km'] : null;
+
+    $interval_days = !empty($_POST['interval_days'])
+        ? (int) $_POST['interval_days'] : null;
+
+    $next_due_odometer = !empty($_POST['next_due_odometer'])
+        ? (int) $_POST['next_due_odometer'] : null;
+
+    $next_due_date = !empty($_POST['next_due_date'])
+        ? $_POST['next_due_date'] : null;
+
+    if ($service_type === '') {
+        $message = "Please enter a maintenance type.";
+    } elseif (
+        ($interval_km !== null && $interval_km <= 0) ||
+        ($interval_days !== null && $interval_days <= 0) ||
+        ($next_due_odometer !== null && $next_due_odometer < 0)
+    ) {
+        $message = "Please enter valid interval and odometer values.";
+    } elseif (
+        $interval_km === null &&
+        $interval_days === null &&
+        $next_due_odometer === null &&
+        $next_due_date === null
+    ) {
+        $message = "Please enter at least one interval or due target.";
     } else {
 
         $stmt = $conn->prepare("
@@ -79,11 +104,18 @@ if (!$schedule) {
     <title>Edit Maintenance Schedule</title>
     <link rel="stylesheet" href="style.css">
 </head>
+
 <body>
 
 <div class="sidebar">
     <h2>Vehicle System</h2>
-    <a href="dashboard.php">Dashboard</a>
+
+    <a href="<?php
+        echo $_SESSION['role'] === 'admin'
+            ? 'admin_dashboard.php'
+            : 'dashboard.php';
+    ?>">Dashboard</a>
+
     <a href="vehicles.php">Vehicles</a>
     <a href="mechanics.php">Mechanics</a>
     <a href="services.php">Service Jobs</a>
@@ -99,7 +131,7 @@ if (!$schedule) {
         <p>Update your maintenance information.</p>
     </div>
 
-    <?php if (isset($message)) { ?>
+    <?php if ($message != "") { ?>
         <p><?php echo htmlspecialchars($message); ?></p>
     <?php } ?>
 

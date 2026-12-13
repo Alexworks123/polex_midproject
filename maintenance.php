@@ -1,11 +1,9 @@
-<?php
-session_start();
-include 'DatabaseConnection.php';
 
-if (!isset($_SESSION['user_id'])) {
-    header("Location: login.php");
-    exit();
-}
+<?php
+require_once 'includes/auth.php';
+require_role(['admin', 'operator']);
+
+include 'DatabaseConnection.php';
 
 $message = "";
 
@@ -42,7 +40,12 @@ if (isset($_POST['add_schedule'])) {
 
     if ($vehicle_id <= 0 || $service_type === '') {
         $message = "Please select a vehicle and enter a maintenance type.";
-    } elseif ($interval_km === null && $interval_days === null && $next_due_odometer === null && $next_due_date === null) {
+    } elseif (
+        $interval_km === null &&
+        $interval_days === null &&
+        $next_due_odometer === null &&
+        $next_due_date === null
+    ) {
         $message = "Please enter at least one interval or due target (KM or Date).";
     } else {
         $stmt = $conn->prepare("
@@ -105,6 +108,7 @@ $schedules = $conn->query("
 <head>
     <title>Maintenance Management</title>
     <link rel="stylesheet" href="style.css">
+
     <style>
         .header-banner {
             background-color: #10192d;
@@ -164,7 +168,13 @@ $schedules = $conn->query("
 
 <div class="sidebar">
     <h2>Vehicle Maintenance</h2>
-    <a href="dashboard.php">Dashboard</a>
+
+    <a href="<?php
+        echo $_SESSION['role'] === 'admin'
+            ? 'admin_dashboard.php'
+            : 'dashboard.php';
+    ?>">Dashboard</a>
+
     <a href="vehicles.php">Vehicles</a>
     <a href="mechanics.php">Mechanics</a>
     <a href="services.php">Service Jobs</a>
@@ -181,7 +191,11 @@ $schedules = $conn->query("
     </div>
 
     <?php if ($message != "") { ?>
-        <div class="alert <?php echo (strpos($message, 'successfully') !== false) ? 'alert-success' : ''; ?>">
+        <div class="alert <?php
+            echo (strpos($message, 'successfully') !== false)
+                ? 'alert-success'
+                : '';
+        ?>">
             <?php echo htmlspecialchars($message); ?>
         </div>
     <?php } ?>
@@ -193,6 +207,7 @@ $schedules = $conn->query("
         <form method="POST">
             <select name="vehicle_id" required>
                 <option value="">Select Vehicle</option>
+
                 <?php while ($v = $vehicles->fetch_assoc()) { ?>
                     <option value="<?php echo $v['vehicle_id']; ?>">
                         <?php echo htmlspecialchars(
@@ -203,10 +218,18 @@ $schedules = $conn->query("
                 <?php } ?>
             </select>
 
-            <input type="text" name="service_type" placeholder="Maintenance Type" required>
-            <input type="number" name="interval_km" placeholder="Interval KM (Optional)" min="1">
-            <input type="number" name="interval_days" placeholder="Interval Days (Optional)" min="1">
-            <input type="number" name="next_due_odometer" placeholder="Next Due Odometer" min="0">
+            <input type="text" name="service_type"
+                placeholder="Maintenance Type" required>
+
+            <input type="number" name="interval_km"
+                placeholder="Interval KM (Optional)" min="1">
+
+            <input type="number" name="interval_days"
+                placeholder="Interval Days (Optional)" min="1">
+
+            <input type="number" name="next_due_odometer"
+                placeholder="Next Due Odometer" min="0">
+
             <input type="date" name="next_due_date">
 
             <br><br>
@@ -236,24 +259,62 @@ $schedules = $conn->query("
                 <th>Action</th>
             </tr>
 
-            <?php while ($row = $schedules->fetch_assoc()) { 
-                $statusClass = ($row['status'] === 'Due') ? 'badge-due' : 'badge-upcoming';
+            <?php while ($row = $schedules->fetch_assoc()) {
+                $statusClass = ($row['status'] === 'Due')
+                    ? 'badge-due'
+                    : 'badge-upcoming';
             ?>
             <tr>
                 <td><?php echo $row['schedule_id']; ?></td>
-                <td><?php echo htmlspecialchars($row['plate_number']); ?></td>
-                <td><?php echo htmlspecialchars($row['service_type']); ?></td>
-                <td><?php echo $row['interval_km'] ? number_format($row['interval_km']) . ' km' : '-'; ?></td>
-                <td><?php echo $row['interval_days'] ? $row['interval_days'] . ' days' : '-'; ?></td>
-                <td><?php echo $row['next_due_odometer'] ? number_format($row['next_due_odometer']) . ' km' : '-'; ?></td>
-                <td><?php echo $row['next_due_date'] ?? '-'; ?></td>
-                <td><span class="<?php echo $statusClass; ?>"><?php echo htmlspecialchars($row['status']); ?></span></td>
+
                 <td>
-                    <a href="edit_maintenance.php?id=<?php echo $row['schedule_id']; ?>" style="margin-right: 10px;">Edit</a>
-                    
+                    <?php echo htmlspecialchars($row['plate_number']); ?>
+                </td>
+
+                <td>
+                    <?php echo htmlspecialchars($row['service_type']); ?>
+                </td>
+
+                <td>
+                    <?php echo $row['interval_km']
+                        ? number_format($row['interval_km']) . ' km'
+                        : '-'; ?>
+                </td>
+
+                <td>
+                    <?php echo $row['interval_days']
+                        ? $row['interval_days'] . ' days'
+                        : '-'; ?>
+                </td>
+
+                <td>
+                    <?php echo $row['next_due_odometer']
+                        ? number_format($row['next_due_odometer']) . ' km'
+                        : '-'; ?>
+                </td>
+
+                <td>
+                    <?php echo htmlspecialchars($row['next_due_date'] ?? '-'); ?>
+                </td>
+
+                <td>
+                    <span class="<?php echo $statusClass; ?>">
+                        <?php echo htmlspecialchars($row['status']); ?>
+                    </span>
+                </td>
+
+                <td>
+                    <a href="edit_maintenance.php?id=<?php echo $row['schedule_id']; ?>"
+                       style="margin-right: 10px;">
+                        Edit
+                    </a>
+
                     <form method="POST" style="display:inline;"
                         onsubmit="return confirm('Are you sure you want to delete this maintenance schedule?');">
-                        <input type="hidden" name="schedule_id" value="<?php echo $row['schedule_id']; ?>">
+
+                        <input type="hidden" name="schedule_id"
+                            value="<?php echo $row['schedule_id']; ?>">
+
                         <button type="submit" name="delete_schedule"
                             style="background-color: #dc3545; color: white; border: none; padding: 5px 10px; cursor: pointer;">
                             Delete

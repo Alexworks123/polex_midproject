@@ -1,11 +1,9 @@
-<?php
-session_start();
-include 'DatabaseConnection.php';
 
-if (!isset($_SESSION['user_id'])) {
-    header("Location: login.php");
-    exit();
-}
+<?php
+require_once 'includes/auth.php';
+require_role(['admin', 'operator']);
+
+include 'DatabaseConnection.php';
 
 $message = "";
 
@@ -47,6 +45,7 @@ if (isset($_POST['add_vehicle'])) {
                 "INSERT INTO vehicles (plate_number, make, model, year, odometer)
                  VALUES (?, ?, ?, ?, ?)"
             );
+
             $stmt->bind_param("sssii", $plate_number, $make, $model, $year, $odometer);
 
             if ($stmt->execute()) {
@@ -68,6 +67,7 @@ $result = $conn->query("SELECT * FROM vehicles ORDER BY vehicle_id DESC");
 <head>
     <title>Vehicle Management</title>
     <link rel="stylesheet" href="style.css">
+
     <style>
         .header-banner {
             background-color: #10192d;
@@ -107,11 +107,18 @@ $result = $conn->query("SELECT * FROM vehicles ORDER BY vehicle_id DESC");
         }
     </style>
 </head>
+
 <body>
 
 <div class="sidebar">
     <h2>Vehicle Maintenance</h2>
-    <a href="dashboard.php">Dashboard</a>
+
+    <a href="<?php
+        echo $_SESSION['role'] === 'admin'
+            ? 'admin_dashboard.php'
+            : 'dashboard.php';
+    ?>">Dashboard</a>
+
     <a href="vehicles.php" class="active">Vehicles</a>
     <a href="mechanics.php">Mechanics</a>
     <a href="services.php">Service Jobs</a>
@@ -138,43 +145,20 @@ $result = $conn->query("SELECT * FROM vehicles ORDER BY vehicle_id DESC");
         <br>
 
         <form method="POST">
-            <input
-                type="text"
-                name="plate_number"
-                placeholder="Plate Number / Fleet ID"
-                required
-            >
+            <input type="text" name="plate_number"
+                placeholder="Plate Number / Fleet ID" required>
 
-            <input
-                type="text"
-                name="make"
-                placeholder="Vehicle Make"
-                required
-            >
+            <input type="text" name="make"
+                placeholder="Vehicle Make" required>
 
-            <input
-                type="text"
-                name="model"
-                placeholder="Vehicle Model"
-                required
-            >
+            <input type="text" name="model"
+                placeholder="Vehicle Model" required>
 
-            <input
-                type="number"
-                name="year"
-                placeholder="Year"
-                min="1900"
-                max="2099"
-                required
-            >
+            <input type="number" name="year"
+                placeholder="Year" min="1900" max="2099" required>
 
-            <input
-                type="number"
-                name="odometer"
-                placeholder="Odometer (KM)"
-                min="0"
-                required
-            >
+            <input type="number" name="odometer"
+                placeholder="Odometer (KM)" min="0" required>
 
             <br><br>
 
@@ -209,14 +193,17 @@ $result = $conn->query("SELECT * FROM vehicles ORDER BY vehicle_id DESC");
                 <td><?php echo htmlspecialchars($row['model']); ?></td>
                 <td><?php echo $row['year']; ?></td>
                 <td><?php echo number_format($row['odometer']); ?> km</td>
+
                 <td>
-                    <a href="edit_vehicle.php?id=<?php echo $row['vehicle_id']; ?>" style="margin-right: 10px;">
-                        Edit
-                    </a>
+                    <a href="edit_vehicle.php?id=<?php echo $row['vehicle_id']; ?>"
+                       style="margin-right: 10px;">Edit</a>
 
                     <form method="POST" style="display:inline;"
                         onsubmit="return confirm('Are you sure you want to delete this vehicle?');">
-                        <input type="hidden" name="vehicle_id" value="<?php echo $row['vehicle_id']; ?>">
+
+                        <input type="hidden" name="vehicle_id"
+                            value="<?php echo $row['vehicle_id']; ?>">
+
                         <button type="submit" name="delete_vehicle"
                             style="background-color: #dc3545; color: white; border: none; padding: 5px 10px; cursor: pointer;">
                             Delete

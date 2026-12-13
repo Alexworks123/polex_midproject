@@ -1,11 +1,9 @@
-<?php
-session_start();
-include 'DatabaseConnection.php';
 
-if (!isset($_SESSION['user_id'])) {
-    header("Location: login.php");
-    exit();
-}
+<?php
+require_once 'includes/auth.php';
+require_role(['admin', 'operator']);
+
+include 'DatabaseConnection.php';
 
 $message = "";
 
@@ -33,11 +31,12 @@ if (isset($_POST['add_part'])) {
     $unit_cost = (float) $_POST['unit_cost'];
 
     if ($part_name !== '' && $quantity >= 0 && $unit_cost >= 0) {
-        
-      $stmt = $conn->prepare(
-    "INSERT INTO parts (part_name, quantity, unit_cost)
-     VALUES (?, ?, ?)"
-);
+
+        $stmt = $conn->prepare(
+            "INSERT INTO parts (part_name, quantity, unit_cost)
+             VALUES (?, ?, ?)"
+        );
+
         $stmt->bind_param("sid", $part_name, $quantity, $unit_cost);
 
         if ($stmt->execute()) {
@@ -45,6 +44,7 @@ if (isset($_POST['add_part'])) {
         } else {
             $message = "Failed to add part.";
         }
+
     } else {
         $message = "Please enter valid part information.";
     }
@@ -58,6 +58,7 @@ $result = $conn->query("SELECT * FROM parts ORDER BY part_id DESC");
 <head>
     <title>Parts Management</title>
     <link rel="stylesheet" href="style.css">
+
     <style>
         .header-banner {
             background-color: #10192d;
@@ -82,11 +83,18 @@ $result = $conn->query("SELECT * FROM parts ORDER BY part_id DESC");
         }
     </style>
 </head>
+
 <body>
 
 <div class="sidebar">
     <h2>Vehicle Maintenance</h2>
-    <a href="dashboard.php">Dashboard</a>
+
+    <a href="<?php
+        echo $_SESSION['role'] === 'admin'
+            ? 'admin_dashboard.php'
+            : 'dashboard.php';
+    ?>">Dashboard</a>
+
     <a href="vehicles.php">Vehicles</a>
     <a href="mechanics.php">Mechanics</a>
     <a href="services.php">Service Jobs</a>
@@ -111,6 +119,7 @@ $result = $conn->query("SELECT * FROM parts ORDER BY part_id DESC");
         <br>
 
         <form method="POST">
+
             <input
                 type="text"
                 name="part_name"
@@ -140,6 +149,7 @@ $result = $conn->query("SELECT * FROM parts ORDER BY part_id DESC");
             <button type="submit" name="add_part">
                 Add Part
             </button>
+
         </form>
     </div>
 
@@ -159,33 +169,63 @@ $result = $conn->query("SELECT * FROM parts ORDER BY part_id DESC");
                 <th>Action</th>
             </tr>
 
-            <?php while ($row = $result->fetch_assoc()) { 
+            <?php while ($row = $result->fetch_assoc()) {
                 $qty = $row['quantity'] ?? $row['available_quantity'] ?? 0;
                 $cost = $row['unit_cost'] ?? $row['price'] ?? 0.00;
                 $total = $qty * $cost;
             ?>
+
             <tr>
                 <td><?php echo $row['part_id']; ?></td>
-                <td><?php echo htmlspecialchars($row['part_name']); ?></td>
-                <td><?php echo (int) $qty; ?></td>
-                <td>₱<?php echo number_format((float) $cost, 2); ?></td>
-                <td>₱<?php echo number_format((float) $total, 2); ?></td>
+
                 <td>
-                    <a href="edit_part.php?id=<?php echo $row['part_id']; ?>" style="margin-right: 10px;">
+                    <?php echo htmlspecialchars($row['part_name']); ?>
+                </td>
+
+                <td><?php echo (int) $qty; ?></td>
+
+                <td>
+                    ₱<?php echo number_format((float) $cost, 2); ?>
+                </td>
+
+                <td>
+                    ₱<?php echo number_format((float) $total, 2); ?>
+                </td>
+
+                <td>
+                    <a
+                        href="edit_part.php?id=<?php echo $row['part_id']; ?>"
+                        style="margin-right: 10px;"
+                    >
                         Edit
                     </a>
 
-                    <form method="POST" style="display:inline;"
-                        onsubmit="return confirm('Are you sure you want to delete this part?');">
-                        <input type="hidden" name="part_id" value="<?php echo $row['part_id']; ?>">
-                        <button type="submit" name="delete_part"
-                            style="background-color: #dc3545; color: white; border: none; padding: 5px 10px; cursor: pointer;">
+                    <form
+                        method="POST"
+                        style="display:inline;"
+                        onsubmit="return confirm('Are you sure you want to delete this part?');"
+                    >
+
+                        <input
+                            type="hidden"
+                            name="part_id"
+                            value="<?php echo $row['part_id']; ?>"
+                        >
+
+                        <button
+                            type="submit"
+                            name="delete_part"
+                            style="background-color: #dc3545; color: white; border: none; padding: 5px 10px; cursor: pointer;"
+                        >
                             Delete
                         </button>
+
                     </form>
                 </td>
             </tr>
+
             <?php } ?>
+
         </table>
     </div>
 

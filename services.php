@@ -1,16 +1,9 @@
-This error occurs because your `parts` database table uses the column name `quantity` instead of `available_quantity`. When the script tries to update stock using `UPDATE parts SET available_quantity = ...`, MySQL fails because `available_quantity` doesn't exist in your table.
 
-Here is the complete, fixed `services.php` code where all column references are set to `quantity`:
-
-```php
 <?php
-session_start();
-include 'DatabaseConnection.php';
+require_once 'includes/auth.php';
+require_role(['admin', 'operator']);
 
-if (!isset($_SESSION['user_id'])) {
-    header("Location: login.php");
-    exit();
-}
+include 'DatabaseConnection.php';
 
 $message = "";
 
@@ -42,63 +35,134 @@ if (isset($_POST['add_job'])) {
     $part_qty = isset($_POST['part_qty']) ? (int) $_POST['part_qty'] : 1;
     $status = trim($_POST['status']);
 
-    if ($vehicle_id > 0 && $mechanic_id > 0 && !empty($service_date) && strtotime($service_date) !== false && $odometer >= 0 && $service_type !== '') {
+    if (
+        $vehicle_id > 0 &&
+        $mechanic_id > 0 &&
+        !empty($service_date) &&
+        strtotime($service_date) !== false &&
+        $odometer >= 0 &&
+        $service_type !== '' &&
+        $part_qty > 0
+    ) {
         $valid_date = date('Y-m-d', strtotime($service_date));
 
         try {
             $conn->begin_transaction();
 
             $stmt = $conn->prepare(
-                "INSERT INTO service_jobs (vehicle_id, mechanic_id, service_date, odometer, service_type, status)
-                 VALUES (?, ?, ?, ?, ?, ?)"
+                "INSERT INTO service_jobs
+                (vehicle_id, mechanic_id, service_date, odometer, service_type, status)
+                VALUES (?, ?, ?, ?, ?, ?)"
             );
-            $stmt->bind_param("iisiss", $vehicle_id, $mechanic_id, $valid_date, $odometer, $service_type, $status);
+
+            $stmt->bind_param(
+                "iisiss",
+                $vehicle_id,
+                $mechanic_id,
+                $valid_date,
+                $odometer,
+                $service_type,
+                $status
+            );
+
             $stmt->execute();
             $new_job_id = $conn->insert_id;
 
             if ($part_id !== null && $part_id > 0) {
-                $partCheck = $conn->prepare("SELECT quantity, unit_cost FROM parts WHERE part_id = ? FOR UPDATE");
+                $partCheck = $conn->prepare(
+                    "SELECT quantity, unit_cost
+                    FROM parts
+                    WHERE part_id = ?
+                    FOR UPDATE"
+                );
+
                 $partCheck->bind_param("i", $part_id);
                 $partCheck->execute();
                 $partRes = $partCheck->get_result()->fetch_assoc();
 
                 if ($partRes) {
                     $available = (int) $partRes['quantity'];
+
                     if ($available >= $part_qty) {
                         $unit_cost = (float) ($partRes['unit_cost'] ?? 0);
 
-                        $jpStmt = $conn->prepare("INSERT INTO job_parts (job_id, part_id, quantity, unit_cost) VALUES (?, ?, ?, ?)");
-                        $jpStmt->bind_param("iiid", $new_job_id, $part_id, $part_qty, $unit_cost);
+                        $jpStmt = $conn->prepare(
+                            "INSERT INTO job_parts
+                            (job_id, part_id, quantity, unit_cost)
+                            VALUES (?, ?, ?, ?)"
+                        );
+
+                        $jpStmt->bind_param(
+                            "iiid",
+                            $new_job_id,
+                            $part_id,
+                            $part_qty,
+                            $unit_cost
+                        );
+
                         $jpStmt->execute();
 
-                        $updatePart = $conn->prepare("UPDATE parts SET quantity = quantity - ? WHERE part_id = ?");
+                        $updatePart = $conn->prepare(
+                            "UPDATE parts
+                            SET quantity = quantity - ?
+                            WHERE part_id = ?"
+                        );
+
                         $updatePart->bind_param("ii", $part_qty, $part_id);
                         $updatePart->execute();
+
                     } else {
-                        throw new Exception("Selected part does not have enough stock available.");
+                        throw new Exception(
+                            "Selected part does not have enough stock available."
+                        );
                     }
+                } else {
+                    throw new Exception("Selected part was not found.");
                 }
             }
 
-            $conn->query("UPDATE vehicles SET odometer = $odometer WHERE vehicle_id = $vehicle_id AND odometer < $odometer");
+            $conn->query(
+                "UPDATE vehicles
+                SET odometer = $odometer
+                WHERE vehicle_id = $vehicle_id
+                AND odometer < $odometer"
+            );
 
             $conn->commit();
             $message = "Service job added successfully!";
+
         } catch (Throwable $e) {
             $conn->rollback();
             $message = "Error: " . $e->getMessage();
         }
+
     } else {
         $message = "Please enter valid service job information and a valid date.";
     }
 }
 
-$vehicles = $conn->query("SELECT vehicle_id, plate_number, make, model FROM vehicles ORDER BY plate_number ASC");
-$mechanics = $conn->query("SELECT mechanic_id, name FROM mechanics ORDER BY name ASC");
-$available_parts = $conn->query("SELECT * FROM parts ORDER BY part_name ASC");
+$vehicles = $conn->query(
+    "SELECT vehicle_id, plate_number, make, model
+    FROM vehicles
+    ORDER BY plate_number ASC"
+);
 
-$query = "SELECT sj.*, v.plate_number, v.make, v.model, m.name AS mechanic_name,
-                 GROUP_CONCAT(CONCAT(p.part_name, ' (x', jp.quantity, ')') SEPARATOR '<br>') AS parts_list
+$mechanics = $conn->query(
+    "SELECT mechanic_id, name
+    FROM mechanics
+    ORDER BY name ASC"
+);
+
+$available_parts = $conn->query(
+    "SELECT * FROM parts ORDER BY part_name ASC"
+);
+
+$query = "SELECT sj.*, v.plate_number, v.make, v.model,
+                 m.name AS mechanic_name,
+                 GROUP_CONCAT(
+                    CONCAT(p.part_name, ' (x', jp.quantity, ')')
+                    SEPARATOR '<br>'
+                 ) AS parts_list
           FROM service_jobs sj
           LEFT JOIN vehicles v ON sj.vehicle_id = v.vehicle_id
           LEFT JOIN mechanics m ON sj.mechanic_id = m.mechanic_id
@@ -106,6 +170,7 @@ $query = "SELECT sj.*, v.plate_number, v.make, v.model, m.name AS mechanic_name,
           LEFT JOIN parts p ON jp.part_id = p.part_id
           GROUP BY sj.job_id
           ORDER BY sj.job_id DESC";
+
 $result = $conn->query($query);
 ?>
 
@@ -114,6 +179,7 @@ $result = $conn->query($query);
 <head>
     <title>Service Job Management</title>
     <link rel="stylesheet" href="style.css">
+
     <style>
         .header-banner {
             background-color: #10192d;
@@ -153,11 +219,18 @@ $result = $conn->query($query);
         }
     </style>
 </head>
+
 <body>
 
 <div class="sidebar">
     <h2>Vehicle Maintenance</h2>
-    <a href="dashboard.php">Dashboard</a>
+
+    <a href="<?php
+        echo $_SESSION['role'] === 'admin'
+            ? 'admin_dashboard.php'
+            : 'dashboard.php';
+    ?>">Dashboard</a>
+
     <a href="vehicles.php">Vehicles</a>
     <a href="mechanics.php">Mechanics</a>
     <a href="services.php" class="active">Service Jobs</a>
@@ -174,7 +247,11 @@ $result = $conn->query($query);
     </div>
 
     <?php if ($message != "") { ?>
-        <div class="alert <?php echo (strpos($message, 'successfully') !== false) ? 'alert-success' : ''; ?>">
+        <div class="alert <?php
+            echo (strpos($message, 'successfully') !== false)
+                ? 'alert-success'
+                : '';
+        ?>">
             <?php echo htmlspecialchars($message); ?>
         </div>
     <?php } ?>
@@ -184,17 +261,25 @@ $result = $conn->query($query);
         <br>
 
         <form method="POST">
+
             <select name="vehicle_id" required>
                 <option value="">Select Vehicle</option>
+
                 <?php while ($v = $vehicles->fetch_assoc()) { ?>
                     <option value="<?php echo $v['vehicle_id']; ?>">
-                        <?php echo htmlspecialchars($v['plate_number'] . ' - ' . $v['make'] . ' ' . $v['model']); ?>
+                        <?php
+                        echo htmlspecialchars(
+                            $v['plate_number'] . ' - ' .
+                            $v['make'] . ' ' . $v['model']
+                        );
+                        ?>
                     </option>
                 <?php } ?>
             </select>
 
             <select name="mechanic_id" required>
                 <option value="">Select Mechanic</option>
+
                 <?php while ($m = $mechanics->fetch_assoc()) { ?>
                     <option value="<?php echo $m['mechanic_id']; ?>">
                         <?php echo htmlspecialchars($m['name']); ?>
@@ -204,20 +289,44 @@ $result = $conn->query($query);
 
             <input type="date" name="service_date" required>
 
-            <input type="number" name="odometer" placeholder="Odometer Reading (KM)" min="0" required>
+            <input
+                type="number"
+                name="odometer"
+                placeholder="Odometer Reading (KM)"
+                min="0"
+                required
+            >
 
-            <input type="text" name="service_type" placeholder="Service Type (e.g. Change Oil)" required>
+            <input
+                type="text"
+                name="service_type"
+                placeholder="Service Type (e.g. Change Oil)"
+                required
+            >
 
             <select name="part_id">
                 <option value="">Select Part (Optional)</option>
+
                 <?php while ($p = $available_parts->fetch_assoc()) { ?>
                     <option value="<?php echo $p['part_id']; ?>">
-                        <?php echo htmlspecialchars($p['part_name'] . ' (In Stock: ' . $p['quantity'] . ')'); ?>
+                        <?php
+                        echo htmlspecialchars(
+                            $p['part_name'] .
+                            ' (In Stock: ' . $p['quantity'] . ')'
+                        );
+                        ?>
                     </option>
                 <?php } ?>
             </select>
 
-            <input type="number" name="part_qty" placeholder="Part Qty" value="1" min="1" style="width: 90px;">
+            <input
+                type="number"
+                name="part_qty"
+                placeholder="Part Qty"
+                value="1"
+                min="1"
+                style="width: 90px;"
+            >
 
             <select name="status" required>
                 <option value="Pending">Pending</option>
@@ -230,6 +339,7 @@ $result = $conn->query($query);
             <button type="submit" name="add_job">
                 Add Service Job
             </button>
+
         </form>
     </div>
 
@@ -252,36 +362,83 @@ $result = $conn->query($query);
                 <th>Action</th>
             </tr>
 
-            <?php while ($row = $result->fetch_assoc()) { 
-                $formatted_date = ($row['service_date'] && strtotime($row['service_date']) > 0) 
-                    ? date('Y-m-d', strtotime($row['service_date'])) 
+            <?php while ($row = $result->fetch_assoc()) {
+                $formatted_date = (
+                    $row['service_date'] &&
+                    strtotime($row['service_date']) > 0
+                )
+                    ? date('Y-m-d', strtotime($row['service_date']))
                     : 'N/A';
             ?>
+
             <tr>
                 <td><?php echo $row['job_id']; ?></td>
-                <td><?php echo htmlspecialchars($row['plate_number'] . ' - ' . $row['make'] . ' ' . $row['model']); ?></td>
-                <td><?php echo htmlspecialchars($row['mechanic_name'] ?? 'Unassigned'); ?></td>
-                <td><?php echo $formatted_date; ?></td>
-                <td><?php echo number_format($row['odometer']); ?> km</td>
-                <td><?php echo htmlspecialchars($row['service_type']); ?></td>
-                <td><?php echo !empty($row['parts_list']) ? $row['parts_list'] : 'None'; ?></td>
-                <td><?php echo htmlspecialchars($row['status']); ?></td>
+
                 <td>
-                    <a href="edit_service.php?id=<?php echo $row['job_id']; ?>" style="margin-right: 10px;">
+                    <?php
+                    echo htmlspecialchars(
+                        $row['plate_number'] . ' - ' .
+                        $row['make'] . ' ' . $row['model']
+                    );
+                    ?>
+                </td>
+
+                <td>
+                    <?php
+                    echo htmlspecialchars(
+                        $row['mechanic_name'] ?? 'Unassigned'
+                    );
+                    ?>
+                </td>
+
+                <td><?php echo $formatted_date; ?></td>
+
+                <td><?php echo number_format($row['odometer']); ?> km</td>
+
+                <td><?php echo htmlspecialchars($row['service_type']); ?></td>
+
+                <td>
+                    <?php
+                    echo !empty($row['parts_list'])
+                        ? $row['parts_list']
+                        : 'None';
+                    ?>
+                </td>
+
+                <td><?php echo htmlspecialchars($row['status']); ?></td>
+
+                <td>
+                    <a
+                        href="edit_service.php?id=<?php echo $row['job_id']; ?>"
+                        style="margin-right: 10px;"
+                    >
                         Edit
                     </a>
 
-                    <form method="POST" style="display:inline;"
-                        onsubmit="return confirm('Are you sure you want to delete this service job?');">
-                        <input type="hidden" name="job_id" value="<?php echo $row['job_id']; ?>">
-                        <button type="submit" name="delete_job"
-                            style="background-color: #dc3545; color: white; border: none; padding: 5px 10px; cursor: pointer;">
+                    <form
+                        method="POST"
+                        style="display:inline;"
+                        onsubmit="return confirm('Are you sure you want to delete this service job?');"
+                    >
+                        <input
+                            type="hidden"
+                            name="job_id"
+                            value="<?php echo $row['job_id']; ?>"
+                        >
+
+                        <button
+                            type="submit"
+                            name="delete_job"
+                            style="background-color: #dc3545; color: white; border: none; padding: 5px 10px; cursor: pointer;"
+                        >
                             Delete
                         </button>
                     </form>
                 </td>
             </tr>
+
             <?php } ?>
+
         </table>
     </div>
 
@@ -289,4 +446,3 @@ $result = $conn->query($query);
 
 </body>
 </html>
-

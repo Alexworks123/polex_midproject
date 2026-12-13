@@ -1,3 +1,4 @@
+
 <?php
 session_start();
 include 'DatabaseConnection.php';
@@ -8,7 +9,13 @@ if (isset($_POST['login'])) {
     $email = trim($_POST['email']);
     $password = $_POST['password'];
 
-    $stmt = $conn->prepare("SELECT * FROM users WHERE email = ? AND role = 'operator'");
+    $stmt = $conn->prepare("
+        SELECT users.*, roles.role_name
+        FROM users
+        INNER JOIN roles ON users.role_id = roles.role_id
+        WHERE users.email = ?
+    ");
+
     $stmt->bind_param("s", $email);
     $stmt->execute();
 
@@ -18,11 +25,23 @@ if (isset($_POST['login'])) {
         $user = $result->fetch_assoc();
 
         if (password_verify($password, $user['password'])) {
+
             session_regenerate_id(true);
+
             $_SESSION['user_id'] = $user['user_id'];
             $_SESSION['name'] = $user['name'];
+            $_SESSION['role'] = strtolower($user['role_name']);
 
-            header("Location: dashboard.php");
+            if ($_SESSION['role'] == 'admin') {
+                header("Location: admin_dashboard.php");
+            } 
+            elseif ($_SESSION['role'] == 'operator') {
+                header("Location: dashboard.php");
+            } 
+            elseif ($_SESSION['role'] == 'mechanic') {
+                header("Location: mechanic_dashboard.php");
+            }
+
             exit();
         }
     }
@@ -31,10 +50,11 @@ if (isset($_POST['login'])) {
 }
 ?>
 
+
 <!DOCTYPE html>
 <html>
 <head>
-    <title>Operator Login - Vehicle System</title>
+  <title>User Login - Vehicle System</title>
     <link rel="stylesheet" href="style.css">
     <style>
         body {
@@ -117,7 +137,7 @@ if (isset($_POST['login'])) {
 <div class="login-card">
     <!-- Header banner with background image containing the titles -->
     <div class="login-header-banner">
-        <h2>Operator Login</h2>
+        <h2>User Login</h2>
         <p class="subtitle">Vehicle Maintenance System</p>
     </div>
 

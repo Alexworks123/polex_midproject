@@ -1,11 +1,9 @@
-<?php
-session_start();
-include 'DatabaseConnection.php';
 
-if (!isset($_SESSION['user_id'])) {
-    header("Location: login.php");
-    exit();
-}
+<?php
+require_once 'includes/auth.php';
+require_role(['admin', 'operator']);
+
+include 'DatabaseConnection.php';
 
 $message = "";
 
@@ -53,6 +51,7 @@ $result = $conn->query("SELECT * FROM mechanics ORDER BY mechanic_id DESC");
 <head>
     <title>Mechanic Management</title>
     <link rel="stylesheet" href="style.css">
+
     <style>
         .header-banner {
             background-color: #10192d;
@@ -92,11 +91,18 @@ $result = $conn->query("SELECT * FROM mechanics ORDER BY mechanic_id DESC");
         }
     </style>
 </head>
+
 <body>
 
 <div class="sidebar">
     <h2>Vehicle Maintenance</h2>
-    <a href="dashboard.php">Dashboard</a>
+
+    <a href="<?php
+        echo $_SESSION['role'] === 'admin'
+            ? 'admin_dashboard.php'
+            : 'dashboard.php';
+    ?>">Dashboard</a>
+
     <a href="vehicles.php">Vehicles</a>
     <a href="mechanics.php" class="active">Mechanics</a>
     <a href="services.php">Service Jobs</a>
@@ -123,19 +129,11 @@ $result = $conn->query("SELECT * FROM mechanics ORDER BY mechanic_id DESC");
         <br>
 
         <form method="POST">
-            <input
-                type="text"
-                name="name"
-                placeholder="Mechanic Name"
-                required
-            >
+            <input type="text" name="name"
+                placeholder="Mechanic Name" required>
 
-            <input
-                type="text"
-                name="phone"
-                placeholder="Phone Number"
-                required
-            >
+            <input type="text" name="phone"
+                placeholder="Phone Number" required>
 
             <br><br>
 
@@ -165,13 +163,15 @@ $result = $conn->query("SELECT * FROM mechanics ORDER BY mechanic_id DESC");
                 <td><?php echo htmlspecialchars($row['name']); ?></td>
                 <td><?php echo htmlspecialchars($row['phone']); ?></td>
                 <td>
-                    <a href="edit_mechanic.php?id=<?php echo $row['mechanic_id']; ?>" style="margin-right: 10px;">
-                        Edit
-                    </a>
+                    <a href="edit_mechanic.php?id=<?php echo $row['mechanic_id']; ?>"
+                       style="margin-right: 10px;">Edit</a>
 
                     <form method="POST" style="display:inline;"
                         onsubmit="return confirm('Are you sure you want to delete this mechanic?');">
-                        <input type="hidden" name="mechanic_id" value="<?php echo $row['mechanic_id']; ?>">
+
+                        <input type="hidden" name="mechanic_id"
+                            value="<?php echo $row['mechanic_id']; ?>">
+
                         <button type="submit" name="delete_mechanic"
                             style="background-color: #dc3545; color: white; border: none; padding: 5px 10px; cursor: pointer;">
                             Delete
